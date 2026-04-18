@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>{{FLOW_NAME}} — UI ↔ Backend Audit</title>
+<style>
+  :root{
+    --bg:#0e141b; --panel:#1a2230; --border:#2a3648;
+    --text:#e6edf3; --text-dim:#8b98a8; --text-muted:#5f6e82;
+    --blocker:#ef4444; --high:#f59e0b; --med:#eab308; --low:#64748b;
+    --ok:#10b981; --unreached:#2a3648;
+    --app:#3b82f6; --gateway:#8b5cf6; --tas:#ec4899;
+    --accent:#38bdf8;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.55;font-size:14px}
+  .container{max-width:1280px;margin:0 auto;padding:32px 24px}
+  h1{font-size:28px;margin:0 0 4px 0;font-weight:600;letter-spacing:-0.5px}
+  h2{font-size:20px;margin:48px 0 16px 0;font-weight:600;color:var(--text);border-left:3px solid var(--accent);padding-left:12px}
+  h3{font-size:15px;margin:24px 0 8px 0;font-weight:600;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.5px}
+  .sub{color:var(--text-dim);font-size:14px;margin-bottom:24px}
+  .muted{color:var(--text-muted)}
+  code{font-family:'SF Mono',Consolas,monospace;font-size:12px;background:#0b1118;padding:1px 6px;border-radius:3px;color:#b4d4ff}
+
+  /* summary cards */
+  .summary-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:24px 0}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:16px}
+  .card .num{font-size:32px;font-weight:700;letter-spacing:-1px;line-height:1}
+  .card .lbl{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim);margin-top:6px}
+  .card.total .num{color:var(--text)}
+  .card.blocker{border-color:rgba(239,68,68,0.4)} .card.blocker .num{color:var(--blocker)}
+  .card.high{border-color:rgba(245,158,11,0.4)} .card.high .num{color:var(--high)}
+  .card.med{border-color:rgba(234,179,8,0.4)} .card.med .num{color:var(--med)}
+  .card.low{border-color:rgba(100,116,139,0.4)} .card.low .num{color:var(--low)}
+
+  /* hero story */
+  .hero{display:grid;grid-template-columns:1fr 60px 1fr;gap:0;margin:24px 0;background:var(--panel);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+  .hero-side{padding:20px}
+  .hero-side.left{border-right:1px solid var(--border)}
+  .hero-side.right{border-left:1px solid var(--border)}
+  .hero-side h4{margin:0 0 8px 0;font-size:13px;text-transform:uppercase;letter-spacing:1px}
+  .hero-side.left h4{color:var(--app)}
+  .hero-side.right h4{color:var(--gateway)}
+  .hero-side ul{margin:8px 0 0 0;padding-left:18px;color:var(--text-dim);font-size:13px}
+  .hero-side li{margin:3px 0}
+  .hero-gap{display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,var(--panel),#0e141b,var(--panel));position:relative}
+  .hero-gap::before{content:'';position:absolute;left:50%;top:20%;bottom:20%;width:2px;background:repeating-linear-gradient(180deg,var(--blocker) 0,var(--blocker) 6px,transparent 6px,transparent 12px);transform:translateX(-50%)}
+  .hero-gap span{background:var(--panel);padding:4px 8px;border:1px solid var(--blocker);border-radius:4px;font-size:10px;color:var(--blocker);text-transform:uppercase;letter-spacing:1px;z-index:1;position:relative}
+
+  /* pipeline matrix */
+  .pipeline{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:20px;overflow-x:auto}
+  .pipeline table{border-collapse:collapse;width:100%;min-width:900px}
+  .pipeline th{text-align:left;font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-dim);padding:8px 6px;border-bottom:1px solid var(--border);white-space:nowrap;vertical-align:bottom}
+  .pipeline th.stage{text-align:center;writing-mode:horizontal-tb;font-size:10px}
+  .pipeline th.layer-app{color:var(--app)}
+  .pipeline th.layer-gw{color:var(--gateway)}
+  .pipeline th.layer-tas{color:var(--tas)}
+  .pipeline td{padding:6px;border-bottom:1px solid rgba(42,54,72,0.4);vertical-align:middle}
+  .pipeline td.cta{font-weight:500;white-space:nowrap;padding-right:16px;color:var(--text)}
+  .pipeline td.cta .tag{font-size:10px;color:var(--text-muted);font-weight:400;display:block;margin-top:2px}
+  .pipeline td.cell{text-align:center;width:60px}
+  .dot{display:inline-block;width:22px;height:22px;border-radius:50%;position:relative;cursor:default}
+  .dot.ok{background:var(--ok)}
+  .dot.broken{background:var(--blocker)}
+  .dot.broken::after{content:'✕';color:#fff;font-size:13px;font-weight:700;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+  .dot.partial{background:var(--high)}
+  .dot.partial::after{content:'!';color:#fff;font-size:13px;font-weight:700;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+  .dot.unreached{background:var(--unreached);border:1px dashed var(--text-muted)}
+  .dot.na{background:transparent;border:1px dashed var(--text-muted)}
+  .dot.na::after{content:'—';color:var(--text-muted);font-size:12px;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+  .pipeline .ids{font-size:10px;color:var(--text-muted);margin-top:2px}
+
+  /* journey */
+  .journey{display:grid;grid-template-columns:repeat({{JOURNEY_COLUMNS}},1fr);gap:8px;margin-top:16px}
+  .step{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px;position:relative}
+  .step .state{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px}
+  .step .name{font-weight:600;font-size:14px;margin-bottom:10px}
+  .step .count{display:inline-block;background:var(--blocker);color:#fff;font-size:11px;padding:2px 7px;border-radius:10px;font-weight:600;margin-right:4px}
+  .step .status{font-size:11px;color:var(--text-dim);margin-top:8px}
+  .step.ok .count{background:var(--ok)}
+  .step .arrow{position:absolute;right:-14px;top:50%;transform:translateY(-50%);color:var(--text-muted);font-size:18px;z-index:2}
+  .step:last-child .arrow{display:none}
+
+  /* tier roadmap */
+  .tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}
+  .tier{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:16px;position:relative}
+  .tier .t-head{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--accent);font-weight:600;margin-bottom:4px}
+  .tier .t-title{font-weight:600;font-size:14px;margin-bottom:12px}
+  .tier .t-outcome{font-size:12px;color:var(--text-dim);margin-top:12px;padding-top:12px;border-top:1px solid var(--border);font-style:italic}
+  .chip{display:inline-block;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);color:var(--blocker);font-size:11px;padding:2px 7px;border-radius:4px;margin:2px 3px 2px 0;font-family:'SF Mono',monospace}
+  .chip.high{background:rgba(245,158,11,0.12);border-color:rgba(245,158,11,0.3);color:var(--high)}
+  .chip.med{background:rgba(234,179,8,0.12);border-color:rgba(234,179,8,0.3);color:var(--med)}
+  .chip.low{background:rgba(100,116,139,0.12);border-color:rgba(100,116,139,0.3);color:var(--low)}
+
+  /* table */
+  .filter-bar{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}
+  .filter-bar button{background:var(--panel);border:1px solid var(--border);color:var(--text-dim);padding:6px 12px;border-radius:5px;cursor:pointer;font-size:12px;font-family:inherit}
+  .filter-bar button:hover{color:var(--text);border-color:var(--accent)}
+  .filter-bar button.active{background:var(--accent);color:#0e141b;border-color:var(--accent);font-weight:600}
+  table.findings{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:13px}
+  table.findings th{background:#0b1118;padding:10px 12px;text-align:left;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-dim);border-bottom:1px solid var(--border)}
+  table.findings td{padding:10px 12px;border-bottom:1px solid rgba(42,54,72,0.5);vertical-align:top}
+  table.findings tr:last-child td{border-bottom:none}
+  .sev-pill{display:inline-block;padding:2px 8px;border-radius:3px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px}
+  .sev-pill.blocker{background:var(--blocker);color:#fff}
+  .sev-pill.high{background:var(--high);color:#000}
+  .sev-pill.med{background:var(--med);color:#000}
+  .sev-pill.low{background:var(--low);color:#fff}
+  .kind-pill{display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;font-weight:600;background:#0b1118;color:var(--text-dim);border:1px solid var(--border)}
+  .kind-pill.r{color:#60a5fa;border-color:rgba(96,165,250,0.3)}
+  .kind-pill.w{color:#f87171;border-color:rgba(248,113,113,0.3)}
+  .kind-pill.s{color:#a78bfa;border-color:rgba(167,139,250,0.3)}
+  .id-col{font-family:'SF Mono',monospace;font-weight:700;color:var(--accent);white-space:nowrap}
+
+  /* legend */
+  .legend{display:flex;gap:16px;margin-top:12px;flex-wrap:wrap;font-size:12px;color:var(--text-dim)}
+  .legend-item{display:flex;align-items:center;gap:6px}
+
+  /* diverge note */
+  .note{background:rgba(239,68,68,0.08);border-left:3px solid var(--blocker);padding:12px 16px;border-radius:4px;margin:16px 0;font-size:13px}
+  .note strong{color:var(--blocker)}
+
+  footer{margin-top:60px;padding-top:24px;border-top:1px solid var(--border);color:var(--text-muted);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>{{FLOW_NAME}} — UI ↔ Backend Audit</h1>
+<div class="sub">
+  <strong>Scope:</strong> {{SCOPE_START}} → {{SCOPE_END}}
+  &nbsp;·&nbsp; <strong>Source of truth:</strong> app UI surface
+  &nbsp;·&nbsp; <strong>Date:</strong> {{TODAY_ABSOLUTE}}
+  &nbsp;·&nbsp; <a href="{{MD_FILENAME}}" style="color:var(--accent)">↳ full audit doc</a>
+</div>
+
+<!-- TL;DR cards -->
+<div class="summary-grid">
+  <div class="card total"><div class="num">{{TOTAL}}</div><div class="lbl">total breakages</div></div>
+  <div class="card blocker"><div class="num">{{BLOCKER_COUNT}}</div><div class="lbl">blocker</div></div>
+  <div class="card high"><div class="num">{{HIGH_COUNT}}</div><div class="lbl">high</div></div>
+  <div class="card med"><div class="num">{{MED_COUNT}}</div><div class="lbl">med</div></div>
+  <div class="card low"><div class="num">{{LOW_COUNT}}</div><div class="lbl">low</div></div>
+</div>
+
+<!-- HERO: app vs backend diagnosis -->
+<h2>The one-sentence diagnosis</h2>
+<div class="hero">
+  <div class="hero-side left">
+    <h4>App ({{APP_REPO_SHORT}})</h4>
+    <p style="margin:0 0 8px 0;color:var(--text)">{{HERO_APP_HEADLINE}}</p>
+    <ul>
+      <!-- INJECT: HERO_APP_BULLETS -->
+    </ul>
+    <p style="margin-top:10px;color:var(--blocker);font-size:12px">{{HERO_APP_GAP_LINE}}</p>
+  </div>
+  <div class="hero-gap"><span>{{HERO_GAP_WORD}}</span></div>
+  <div class="hero-side right">
+    <h4>Backend ({{BACKEND_REPO_SHORT}})</h4>
+    <p style="margin:0 0 8px 0;color:var(--text)">{{HERO_BACKEND_HEADLINE}}</p>
+    <ul>
+      <!-- INJECT: HERO_BACKEND_BULLETS -->
+    </ul>
+    <p style="margin-top:10px;color:var(--high);font-size:12px">{{HERO_BACKEND_GAP_LINE}}</p>
+  </div>
+</div>
+
+<!-- JOURNEY STRIP: one .step div per scoped step. Inject below. -->
+<h2>{{FLOW_NAME}} journey — breakages per step</h2>
+<div class="journey">
+<!-- INJECT: JOURNEY_STEPS
+Template for each step:
+  <div class="step">
+    <div class="state">{{STATE_NAME}}</div>
+    <div class="name">{{ACTION_NAME}}</div>
+    <div><span class="count">{{COUNT}}</span>{{BREAKAGE_IDS_JOINED_BY_DOT}}</div>
+    <div class="status">{{ONE_LINE_WHY}}</div>
+    <div class="arrow">›</div>
+  </div>
+Last step: omit the <div class="arrow">›</div>
+If COUNT is 0, add class="step ok" to the div.
+-->
+</div>
+
+{{OPTIONAL_CEILING_ISSUE_NOTE}}
+<!-- Example ceiling note:
+<div class="note">
+  <strong>Ceiling issue:</strong> {{ONE_LINER}}. Logged as <strong>{{IDS}}</strong>.
+</div>
+-->
+
+<!-- PIPELINE MATRIX: one <tr> per UI moment. -->
+<h2>Where each call dies — layer-by-layer</h2>
+<p class="sub">Each row is a user action. Each column is a hop in the signal chain. Red ✕ = broken; green = working; dashed = never reached because a prior hop broke.</p>
+
+<div class="pipeline">
+<table>
+  <thead>
+    <tr>
+      <th rowspan="2" style="min-width:180px">Moment</th>
+      <th colspan="4" style="text-align:center;color:var(--app);border-bottom:1px solid var(--app);padding-bottom:6px">APP</th>
+      <th colspan="3" style="text-align:center;color:var(--gateway);border-bottom:1px solid var(--gateway);padding-bottom:6px">GATEWAY</th>
+      <th colspan="1" style="text-align:center;color:var(--tas);border-bottom:1px solid var(--tas);padding-bottom:6px">{{DOWNSTREAM_LAYER_LABEL}}</th>
+    </tr>
+    <tr>
+      <th class="stage">UI rendered</th>
+      <th class="stage">onClick wired</th>
+      <th class="stage">VM logic real</th>
+      <th class="stage">Retrofit call</th>
+      <th class="stage">Route exists</th>
+      <th class="stage">Facade real</th>
+      <th class="stage">DTO matches</th>
+      <th class="stage">Effect happens</th>
+    </tr>
+  </thead>
+  <tbody>
+<!-- INJECT: PIPELINE_ROWS
+Template for each row:
+  <tr>
+    <td class="cta">{{MOMENT_NAME}}<span class="tag">{{R_OR_W_OR_S}} · {{TRIGGER}}</span></td>
+    <td class="cell"><span class="dot {{STATUS_1}}"></span>{{OPTIONAL_IDS_1}}</td>
+    <td class="cell"><span class="dot {{STATUS_2}}"></span>{{OPTIONAL_IDS_2}}</td>
+    <td class="cell"><span class="dot {{STATUS_3}}"></span>{{OPTIONAL_IDS_3}}</td>
+    <td class="cell"><span class="dot {{STATUS_4}}"></span>{{OPTIONAL_IDS_4}}</td>
+    <td class="cell"><span class="dot {{STATUS_5}}"></span>{{OPTIONAL_IDS_5}}</td>
+    <td class="cell"><span class="dot {{STATUS_6}}"></span>{{OPTIONAL_IDS_6}}</td>
+    <td class="cell"><span class="dot {{STATUS_7}}"></span>{{OPTIONAL_IDS_7}}</td>
+    <td class="cell"><span class="dot {{STATUS_8}}"></span>{{OPTIONAL_IDS_8}}</td>
+  </tr>
+STATUS values: ok | partial | broken | unreached | na
+OPTIONAL_IDS: <div class="ids">{{B_IDS_JOINED_SPACE}}</div> or empty
+-->
+  </tbody>
+</table>
+<div class="legend">
+  <div class="legend-item"><span class="dot ok" style="width:14px;height:14px"></span> working</div>
+  <div class="legend-item"><span class="dot partial" style="width:14px;height:14px"></span> partial / drift</div>
+  <div class="legend-item"><span class="dot broken" style="width:14px;height:14px"></span> broken</div>
+  <div class="legend-item"><span class="dot unreached" style="width:14px;height:14px"></span> never reached</div>
+  <div class="legend-item"><span class="dot na" style="width:14px;height:14px"></span> N/A for this hop</div>
+</div>
+</div>
+
+<p class="muted" style="margin-top:16px;font-size:13px">
+{{PIPELINE_PATTERN_CALLOUT}}
+</p>
+
+<!-- FIX ROADMAP -->
+<h2>Fix roadmap — 4 tiers</h2>
+<div class="tiers">
+  <div class="tier">
+    <div class="t-head">Tier 1 · {{TIER_1_LABEL}}</div>
+    <div class="t-title">{{TIER_1_TITLE}}</div>
+    <div>
+      <!-- INJECT: TIER_1_CHIPS (one <span class="chip">{{ID}}</span> per breakage) -->
+    </div>
+    <div class="t-outcome">{{TIER_1_OUTCOME}}</div>
+  </div>
+  <div class="tier">
+    <div class="t-head">Tier 2 · {{TIER_2_LABEL}}</div>
+    <div class="t-title">{{TIER_2_TITLE}}</div>
+    <div>
+      <!-- INJECT: TIER_2_CHIPS -->
+    </div>
+    <div class="t-outcome">{{TIER_2_OUTCOME}}</div>
+  </div>
+  <div class="tier">
+    <div class="t-head">Tier 3 · {{TIER_3_LABEL}}</div>
+    <div class="t-title">{{TIER_3_TITLE}}</div>
+    <div>
+      <!-- INJECT: TIER_3_CHIPS -->
+    </div>
+    <div class="t-outcome">{{TIER_3_OUTCOME}}</div>
+  </div>
+  <div class="tier">
+    <div class="t-head">Tier 4 · {{TIER_4_LABEL}}</div>
+    <div class="t-title">{{TIER_4_TITLE}}</div>
+    <div>
+      <!-- INJECT: TIER_4_CHIPS -->
+    </div>
+    <div class="t-outcome">{{TIER_4_OUTCOME}}</div>
+  </div>
+</div>
+
+<!-- FULL TABLE -->
+<h2>All {{TOTAL}} breakages</h2>
+<div class="filter-bar">
+  <button class="filter-btn active" data-filter="all">all {{TOTAL}}</button>
+  <button class="filter-btn" data-filter="blocker">blocker ({{BLOCKER_COUNT}})</button>
+  <button class="filter-btn" data-filter="high">high ({{HIGH_COUNT}})</button>
+  <button class="filter-btn" data-filter="med">med ({{MED_COUNT}})</button>
+  <button class="filter-btn" data-filter="low">low ({{LOW_COUNT}})</button>
+  <button class="filter-btn" data-filter="R">reads</button>
+  <button class="filter-btn" data-filter="W">writes</button>
+  <button class="filter-btn" data-filter="S">syncs</button>
+  <button class="filter-btn" data-filter="app">app-side</button>
+  <button class="filter-btn" data-filter="gateway">gateway</button>
+</div>
+<table class="findings" id="findings">
+  <thead>
+    <tr>
+      <th style="width:60px">ID</th>
+      <th style="width:50px">Sev</th>
+      <th style="width:40px">Kind</th>
+      <th>Moment</th>
+      <th style="width:40%">Gap (expected → actual)</th>
+      <th style="width:90px">Fix site</th>
+    </tr>
+  </thead>
+  <tbody>
+<!-- INJECT: FINDINGS_ROWS
+Template for each row:
+  <tr data-sev="{{blocker|high|med|low}}" data-kind="{{R|W|S}}" data-site="{{app|gateway|both|tas|infra}}">
+    <td class="id-col">{{B_ID}}</td>
+    <td><span class="sev-pill {{sev}}">{{Sev label}}</span></td>
+    <td><span class="kind-pill {{r|w|s}}">{{R|W|S}}</span></td>
+    <td>{{moment}}</td>
+    <td>{{expected}} → {{actual_short}}</td>
+    <td>{{fix_site}}</td>
+  </tr>
+-->
+  </tbody>
+</table>
+
+<footer>
+  {{FLOW_NAME}} audit · {{APP_REPO_SHORT}} × {{BACKEND_REPO_SHORT}} · Source: app UI as truth · Produced by ui-backend-audit skill
+</footer>
+
+</div>
+
+<script>
+  const btns = document.querySelectorAll('.filter-btn');
+  const rows = document.querySelectorAll('#findings tbody tr');
+  btns.forEach(b => {
+    b.addEventListener('click', () => {
+      btns.forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      const f = b.dataset.filter;
+      rows.forEach(r => {
+        if (f === 'all') { r.style.display = ''; return; }
+        if (['blocker','high','med','low'].includes(f)) {
+          r.style.display = r.dataset.sev === f ? '' : 'none';
+        } else if (['R','W','S'].includes(f)) {
+          r.style.display = r.dataset.kind === f ? '' : 'none';
+        } else {
+          r.style.display = (r.dataset.site === f || r.dataset.site === 'both') ? '' : 'none';
+        }
+      });
+    });
+  });
+</script>
+</body>
+</html>
